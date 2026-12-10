@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -64,6 +63,7 @@ import {
 import { getAppIcon } from './AppIcons';
 import { AssetItem } from '../types';
 import { CommanderNotepad } from './CommanderNotepad';
+import type { TerminalPathRequest } from './CommanderTerminal';
 import { CommanderTerminal } from './CommanderTerminal';
 import { isTextLikeFile, isExecutableFile } from '../utils/fileTypes';
 import { beginPointerDrag, setPointerDropHandler } from '../utils/pointerDrag';
@@ -76,6 +76,9 @@ export interface CommanderViewProps {
   onOpenQuickLook?: (asset: AssetItem) => void;
   /** False while the view is kept mounted but hidden (keeps terminal sessions alive); disables global input handlers. */
   isActive?: boolean;
+  /** Request from the media browser to open a terminal in a folder */
+  terminalRequest?: { path: string; timestamp: number } | null;
+  onOpenInBrowser?: (path: string) => void;
 }
 
 type SortField = 'name' | 'ext' | 'size' | 'modified';
@@ -226,6 +229,8 @@ export const CommanderView: React.FC<CommanderViewProps> = ({
   onNotify,
   onOpenQuickLook,
   isActive = true,
+  terminalRequest,
+  onOpenInBrowser,
 }) => {
   const isActiveRef = useRef(isActive);
   isActiveRef.current = isActive;
@@ -385,11 +390,6 @@ export const CommanderView: React.FC<CommanderViewProps> = ({
   const [leftNotepadTarget, setLeftNotepadTarget] = useState<{ path: string; timestamp: number } | null>(null);
   const [rightNotepadTarget, setRightNotepadTarget] = useState<{ path: string; timestamp: number } | null>(null);
 
-  // Target element for the toolbar buttons, which live in the global TopBar row
-  const [commanderToolbarSlot, setCommanderToolbarSlot] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    setCommanderToolbarSlot(document.getElementById('commander-toolbar-slot'));
-  }, []);
 
   /** Checks whether a path currently listed in either pane is a folder (used for modal icons) */
   const isListedFolder = (path: string) => [...left.items, ...right.items].some((it) => it.is_dir && it.path === path);
@@ -399,8 +399,29 @@ export const CommanderView: React.FC<CommanderViewProps> = ({
   const [rightTerminalInitialized, setRightTerminalInitialized] = useState(() => rightViewMode === 'terminal');
   const [leftTerminalProcessCount, setLeftTerminalProcessCount] = useState(0);
   const [rightTerminalProcessCount, setRightTerminalProcessCount] = useState(0);
-  const [leftTerminalRequest, setLeftTerminalRequest] = useState<{ path: string; timestamp: number } | null>(null);
-  const [rightTerminalRequest, setRightTerminalRequest] = useState<{ path: string; timestamp: number } | null>(null);
+  const [leftTerminalRequest, setLeftTerminalRequest] = useState<TerminalPathRequest | null>(null);
+  const [rightTerminalRequest, setRightTerminalRequest] = useState<TerminalPathRequest | null>(null);
+
+  // Terminal requested from the browser: use the pane that already shows a terminal, else the active one
+  useEffect(() => {
+    if (!terminalRequest) return;
+    const other = activePane === 'left' ? 'right' : 'left';
+    const modeOf = (pane: 'left' | 'right') => (pane === 'left' ? leftViewMode : rightViewMode);
+    const target = modeOf(activePane) !== 'terminal' && modeOf(other) === 'terminal' ? other : activePane;
+    const request = { ...terminalRequest, reuse: true };
+    if (target === 'left') {
+      setLeftTerminalInitialized(true);
+      setLeftTerminalRequest(request);
+      setLeftViewMode('terminal');
+    } else {
+      setRightTerminalInitialized(true);
+      setRightTerminalRequest(request);
+      setRightViewMode('terminal');
+    }
+    setActivePane(target);
+    // Runs once per request, pane state is only read at that moment
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [terminalRequest?.timestamp]);
 
   // Open file in Notepad handler
   const handleOpenInNotepad = useCallback((filePath: string, preferredPane?: 'left' | 'right') => {
@@ -2263,6 +2284,7 @@ export const CommanderView: React.FC<CommanderViewProps> = ({
               oppositeSelectedPaths={Array.from(oppositePane.selectedPaths)}
               isVisible={isActive && viewMode === 'terminal'}
               requestedNewTabPath={isLeft ? leftTerminalRequest : rightTerminalRequest}
+              onOpenInBrowser={onOpenInBrowser}
               onCloseTerminal={() => {
                 if (isLeft) setLeftViewMode('files');
                 else setRightViewMode('files');
@@ -3074,83 +3096,6 @@ export const CommanderView: React.FC<CommanderViewProps> = ({
       ref={containerRef}
       className="flex-1 flex flex-col h-full bg-[#111215] text-zinc-300 font-sans select-none overflow-hidden relative"
     >
-      {/* Commander toolbar: Sync (=), Swap (⇆), New Folder (F7), Undo, Redo, Refresh — rendered into the TopBar slot */}
-      {commanderToolbarSlot &&
-        createPortal(
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={triggerNewFolder}
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
-            title="Nová složka v aktivním panelu (F7)"
-          >
-            <FolderPlus className="w-3.5 h-3.5 text-amber-400" />
-            <span>Nová složka (F7)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleUndo()}
-            disabled={!undoState.canUndo}
-            className={`flex items-center gap-1.5 px-2 py-1 rounded border border-white/10 transition-colors text-xs font-medium ${
-              undoState.canUndo
-                ? 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white cursor-pointer'
-                : 'opacity-40 text-zinc-600 cursor-not-allowed'
-            }`}
-            title="Vrátit poslední akci zpět (Ctrl+Z)"
-          >
-            <Undo2 className={`w-3.5 h-3.5 ${undoState.canUndo ? 'text-[#60cdff]' : 'text-zinc-600'}`} />
-            <span>Zpět (Ctrl+Z)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleRedo()}
-            disabled={!undoState.canRedo}
-            className={`flex items-center gap-1.5 px-2 py-1 rounded border border-white/10 transition-colors text-xs font-medium ${
-              undoState.canRedo
-                ? 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white cursor-pointer'
-                : 'opacity-40 text-zinc-600 cursor-not-allowed'
-            }`}
-            title="Znovu provést vrácenou akci (Ctrl+Y / Ctrl+Shift+Z)"
-          >
-            <Redo2 className={`w-3.5 h-3.5 ${undoState.canRedo ? 'text-zinc-300' : 'text-zinc-600'}`} />
-            <span>Znovu</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSyncPaths}
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
-            title="Nastavit cílový panel na stejnou složku jako aktivní (=)"
-          >
-            <Equal className="w-3.5 h-3.5 text-[#60cdff]" />
-            <span>Shodná složka (=)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSwapPanes}
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
-            title="Prohodit levý a pravý panel (Ctrl+U)"
-          >
-            <ArrowLeftRight className="w-3.5 h-3.5 text-amber-400" />
-            <span>Prohodit panely (Ctrl+U)</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleRefreshBoth}
-            className="flex items-center gap-1.5 px-2 py-1 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
-            title="Obnovit oba panely (F5)"
-          >
-            <RotateCw className="w-3.5 h-3.5 text-emerald-400" />
-            <span>Obnovit oba</span>
-          </button>
-        </div>,
-        commanderToolbarSlot,
-        )}
-
       {/* Dual Panes Container with Resizable Splitter */}
       <div ref={containerRef} className="flex-1 flex overflow-hidden min-h-0 relative p-1.5 gap-1.5">
         {/* Left Pane */}
@@ -3177,6 +3122,79 @@ export const CommanderView: React.FC<CommanderViewProps> = ({
         <div style={{ width: `${100 - splitRatio}%` }} className="h-full flex flex-col min-w-[200px]">
           {renderPane('right')}
         </div>
+      </div>
+
+      {/* Commander button bar at the bottom, a la Total Commander */}
+      <div className="shrink-0 grid grid-cols-6 gap-1.5 px-1.5 pb-1.5">
+        <button
+          type="button"
+          onClick={triggerNewFolder}
+          className="flex items-center justify-center gap-2 min-w-0 px-2 py-2 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
+          title="Nová složka v aktivním panelu (F7)"
+        >
+          <FolderPlus className="w-4 h-4 shrink-0 text-amber-400" />
+          <span className="truncate">Nová složka (F7)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleUndo()}
+          disabled={!undoState.canUndo}
+          className={`flex items-center justify-center gap-2 min-w-0 px-2 py-2 rounded border border-white/10 transition-colors text-xs font-medium ${
+            undoState.canUndo
+              ? 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white cursor-pointer'
+              : 'opacity-40 text-zinc-600 cursor-not-allowed'
+          }`}
+          title="Vrátit poslední akci zpět (Ctrl+Z)"
+        >
+          <Undo2 className={`w-4 h-4 shrink-0 ${undoState.canUndo ? 'text-[#60cdff]' : 'text-zinc-600'}`} />
+          <span className="truncate">Zpět (Ctrl+Z)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => void handleRedo()}
+          disabled={!undoState.canRedo}
+          className={`flex items-center justify-center gap-2 min-w-0 px-2 py-2 rounded border border-white/10 transition-colors text-xs font-medium ${
+            undoState.canRedo
+              ? 'bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white cursor-pointer'
+              : 'opacity-40 text-zinc-600 cursor-not-allowed'
+          }`}
+          title="Znovu provést vrácenou akci (Ctrl+Y / Ctrl+Shift+Z)"
+        >
+          <Redo2 className={`w-4 h-4 shrink-0 ${undoState.canRedo ? 'text-zinc-300' : 'text-zinc-600'}`} />
+          <span className="truncate">Znovu</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleSyncPaths}
+          className="flex items-center justify-center gap-2 min-w-0 px-2 py-2 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
+          title="Nastavit cílový panel na stejnou složku jako aktivní (=)"
+        >
+          <Equal className="w-4 h-4 shrink-0 text-[#60cdff]" />
+          <span className="truncate">Shodná složka (=)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleSwapPanes}
+          className="flex items-center justify-center gap-2 min-w-0 px-2 py-2 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
+          title="Prohodit levý a pravý panel (Ctrl+U)"
+        >
+          <ArrowLeftRight className="w-4 h-4 shrink-0 text-amber-400" />
+          <span className="truncate">Prohodit panely (Ctrl+U)</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleRefreshBoth}
+          className="flex items-center justify-center gap-2 min-w-0 px-2 py-2 rounded bg-white/[0.05] hover:bg-white/[0.12] text-zinc-300 hover:text-white border border-white/10 transition-colors cursor-pointer text-xs font-medium"
+          title="Obnovit oba panely"
+        >
+          <RotateCw className="w-4 h-4 shrink-0 text-emerald-400" />
+          <span className="truncate">Obnovit oba</span>
+        </button>
       </div>
 
       {/* Operation Confirmation / Input Modal */}

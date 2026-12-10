@@ -3,6 +3,11 @@
 ## Changelog
 
 ### Nevydáno (ZIP, spouštění souborů, trvalý terminál)
+- **Terminál ↔ Prohlížeč:** tlačítko „Do Prohlížeče“ v terminálu ukáže jeho aktuální složku (i po `cd`) v Prohlížeči; ikona terminálu vedle cesty ke složce otevře terminál v právě prohlížené složce.
+- **Commander:** tlačítka (Nová složka, Zpět, Znovu, Shodná složka, Prohodit panely, Obnovit oba) jsou v liště dole pod panely jako v Total Commanderu.
+- **Zrušen druhý řádek horní lišty:** hledání je vpravo nahoře, filtr médií a přepínač Mřížka/Seznam vedle cesty ke složce, řazení v samostatném řádku nad obsahem.
+- **Nová spodní lišta:** vlevo výběr, vpravo velikost náhledů, Oříznout/Celý a Názvy (Ctrl+T). Menu ⋯ je vpravo nahoře vedle hledání.
+- **Kód:** ovládání rozděleno do [BrowserBars.tsx](src/components/BrowserBars.tsx) a [AppMenu.tsx](src/components/AppMenu.tsx).
 - **Vícezložkový systém pro Soubory v Commanderu ([CommanderView.tsx](src/components/CommanderView.tsx)):**
   - V obou panelech Commanderu (levý i pravý) v režimu „Soubory“ lze nyní otevírat libovolné množství nezávislých složkových záložek.
   - Tlačítko `+` v liště záložek a standardní zkratka <kbd>Ctrl+T</kbd> pro otevření nové záložky.

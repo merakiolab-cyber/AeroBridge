@@ -123,7 +123,9 @@ AeroBridge processes user creative files, system paths, and media buffers. Secur
 MediaBridgeBrowser/
 ├── src/
 │   ├── components/         # Modular UI components
-│   │   ├── TopBar.tsx              # View switchers, search, batch triggers, sort
+│   │   ├── TopBar.tsx              # Brand, view switchers, search
+│   │   ├── BrowserBars.tsx         # Toolbar above content (path, filter, view mode, sort) + bottom status bar
+│   │   ├── AppMenu.tsx             # Three-dots menu (TopBar, next to search)
 │   │   ├── Sidebar.tsx             # Folder tree, favorites, saved local disks
 │   │   ├── AssetGrid.tsx           # Grid thumbnail view
 │   │   ├── FilmstripView.tsx       # Bottom filmstrip + top hero preview

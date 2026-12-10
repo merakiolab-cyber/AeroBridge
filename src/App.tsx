@@ -42,6 +42,7 @@ import {
   useKeyboardShortcuts,
 } from './hooks';
 import { TopBar } from './components/TopBar';
+import { BrowserToolbar, StatusBar } from './components/BrowserBars';
 import { Sidebar } from './components/Sidebar';
 import { AssetGrid } from './components/AssetGrid';
 import { FilmstripView } from './components/FilmstripView';
@@ -70,6 +71,7 @@ export default function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [currentView, setCurrentView] = useState<WorkspaceView>('browser');
   const [commanderOpened, setCommanderOpened] = useState(false);
+  const [terminalRequest, setTerminalRequest] = useState<{ path: string; timestamp: number } | null>(null);
   if (currentView === 'commander' && !commanderOpened) setCommanderOpened(true);
   const [browserViewMode, setBrowserViewMode] = useState<BrowserViewMode>(() => {
     try {
@@ -1194,6 +1196,22 @@ export default function App() {
     });
   };
 
+  const isBrowserView =
+    currentView === 'browser' || currentView === 'essentials' || currentView === 'table';
+
+  // Props of the three-dots menu in the top bar
+  const menuProps = {
+    selectedCount: selectedIds.size,
+    onOpenFolder: handleOpenLocalFolder,
+    onBatchRename: () => setBatchRenameOpen(true),
+    onBatchExport: () => setBatchExportOpen(true),
+    onBatchIptc: () => setBatchIptcOpen(true),
+    showAllInfo,
+    onToggleShowAllInfo: handleToggleShowAllInfo,
+    onOpenSettings: () => setSettingsOpen(true),
+    onPurgeFolderCache: handlePurgeFolderCache,
+  };
+
   return (
     <div
       className="flex flex-col h-screen w-screen overflow-hidden bg-[#121316] text-zinc-100 font-sans select-none"
@@ -1220,7 +1238,7 @@ export default function App() {
         onChange={handleFolderInputChange}
       />
 
-      {/* Top Bar — Minimalist 2-row Bauhaus Header */}
+      {/* Top Bar — brand, workspace views, search */}
       <TopBar
         currentView={currentView}
         onViewChange={(v) => {
@@ -1231,33 +1249,9 @@ export default function App() {
           }
         }}
         browserViewMode={browserViewMode}
-        onBrowserViewModeChange={handleBrowserViewModeChange}
-        onOpenFolder={handleOpenLocalFolder}
-        selectedCount={selectedIds.size}
-        selectedBytes={selectedBytes}
-        activeFolder={activeFolder}
-        totalFilteredCount={filteredAssets.length}
         searchQuery={filters.searchQuery}
         onSearchChange={(q) => setFilters((f) => ({ ...f, searchQuery: q }))}
-        formatFilter={filters.formatFilter}
-        onFormatFilterChange={(fmt) => setFilters((f) => ({ ...f, formatFilter: fmt }))}
-        sortField={sortField}
-        onSortFieldChange={setSortField}
-        sortOrder={sortOrder}
-        onSortOrderToggle={() => setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'))}
-        thumbnailSize={thumbnailSize}
-        onThumbnailSizeChange={setThumbnailSize}
-        fitMode={fitMode}
-        onFitModeToggle={() => setFitMode((m) => (m === 'cover' ? 'contain' : 'cover'))}
-        onBatchRename={() => setBatchRenameOpen(true)}
-        onBatchExport={() => setBatchExportOpen(true)}
-        onBatchIptc={() => setBatchIptcOpen(true)}
-        showAllInfo={showAllInfo}
-        onToggleShowAllInfo={handleToggleShowAllInfo}
-        onSelectAll={() => setSelectedIds(new Set(filteredAssets.map((a) => a.id)))}
-        onClearSelection={() => setSelectedIds(new Set())}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onPurgeFolderCache={handlePurgeFolderCache}
+        {...menuProps}
       />
 
       {/* Main Workspace Frame */}
@@ -1309,19 +1303,40 @@ export default function App() {
 
         {/* Center Canvas */}
         <main className="flex-1 flex flex-col min-w-0 bg-[#121316] relative overflow-hidden">
-          {isDesktopApp() && nativeDir && activeFolder.startsWith('native:') && currentView !== 'commander' && (
-            <NativePathBar
-              path={nativeDir}
-              canBack={navHistory.index > 0}
-              canForward={navHistory.index < navHistory.stack.length - 1}
-              isLoading={nativeLoading}
-              onBack={handleNativeBack}
-              onForward={handleNativeForward}
-              onUp={handleNativeUp}
-              onRefresh={handleNativeRefresh}
-              onNavigate={navigateNative}
+          {currentView !== 'commander' && (
+            <BrowserToolbar
+              pathBar={
+                isDesktopApp() && nativeDir && activeFolder.startsWith('native:') ? (
+                  <NativePathBar
+                    path={nativeDir}
+                    canBack={navHistory.index > 0}
+                    canForward={navHistory.index < navHistory.stack.length - 1}
+                    isLoading={nativeLoading}
+                    onBack={handleNativeBack}
+                    onForward={handleNativeForward}
+                    onUp={handleNativeUp}
+                    onRefresh={handleNativeRefresh}
+                    onNavigate={navigateNative}
+                    onOpenTerminal={() => {
+                      setTerminalRequest({ path: nativeDir, timestamp: Date.now() });
+                      setCurrentView('commander');
+                    }}
+                  />
+                ) : null
+              }
+              isBrowser={isBrowserView}
+              browserViewMode={browserViewMode}
+              onBrowserViewModeChange={handleBrowserViewModeChange}
+              formatFilter={filters.formatFilter}
+              onFormatFilterChange={(fmt) => setFilters((f) => ({ ...f, formatFilter: fmt }))}
+              sortField={sortField}
+              onSortFieldChange={setSortField}
+              sortOrder={sortOrder}
+              onSortOrderToggle={() => setSortOrder((o) => (o === 'asc' ? 'desc' : 'asc'))}
             />
           )}
+
+          <div className="flex-1 min-h-0 flex flex-col">
           {/* Main Browsing Canvas: Grid or List Table within unified Prohlížeč section */}
           {(currentView === 'browser' || currentView === 'essentials' || currentView === 'table') && (
             browserViewMode === 'grid' ? (
@@ -1422,6 +1437,11 @@ export default function App() {
             <div className={currentView === 'commander' ? 'contents' : 'hidden'}>
               <CommanderView
                 isActive={currentView === 'commander'}
+                terminalRequest={terminalRequest}
+                onOpenInBrowser={(path) => {
+                  setCurrentView('browser');
+                  void navigateNative(path);
+                }}
                 initialLeftPath={nativeDir && !nativeDir.toUpperCase().startsWith('C:') ? nativeDir : 'F:\\'}
                 initialRightPath={nativeDir && !nativeDir.toUpperCase().startsWith('C:') ? nativeDir : 'F:\\'}
                 onNotify={addToast}
@@ -1431,6 +1451,23 @@ export default function App() {
                 }}
               />
             </div>
+          )}
+          </div>
+
+          {currentView !== 'commander' && (
+            <StatusBar
+              selectedCount={selectedIds.size}
+              showAllInfo={showAllInfo}
+              onToggleShowAllInfo={handleToggleShowAllInfo}
+              isBrowser={isBrowserView}
+              selectedBytes={selectedBytes}
+              onSelectAll={() => setSelectedIds(new Set(filteredAssets.map((a) => a.id)))}
+              onClearSelection={() => setSelectedIds(new Set())}
+              thumbnailSize={thumbnailSize}
+              onThumbnailSizeChange={setThumbnailSize}
+              fitMode={fitMode}
+              onFitModeToggle={() => setFitMode((m) => (m === 'cover' ? 'contain' : 'cover'))}
+            />
           )}
         </main>
 

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, ArrowRight, ArrowUp, RefreshCw, ChevronRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ArrowUp, RefreshCw, ChevronRight, Terminal } from 'lucide-react';
 import type { NativeFileEntry } from '../utils/tauriBridge';
 import { pathAncestors } from './NativeExplorerTree';
 
@@ -14,6 +14,7 @@ interface NativePathBarProps {
   onUp: () => void;
   onRefresh: () => void;
   onNavigate: (path: string) => void;
+  onOpenTerminal?: () => void;
 }
 
 const segmentLabel = (full: string) => {
@@ -31,6 +32,7 @@ export const NativePathBar: React.FC<NativePathBarProps> = ({
   onUp,
   onRefresh,
   onNavigate,
+  onOpenTerminal,
 }) => {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(path);
@@ -45,8 +47,7 @@ export const NativePathBar: React.FC<NativePathBarProps> = ({
     'p-1.5 text-zinc-400 hover:text-white hover:bg-white/[0.06] disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-zinc-400 transition-colors';
 
   return (
-    <div className="shrink-0 border-b border-white/[0.06] bg-[#16171a]">
-      <div className="flex items-center gap-1 px-2 py-1.5">
+    <div className="flex items-center gap-1 pl-2">
         <button type="button" className={btn} onClick={onBack} disabled={!canBack} title="Zpět (Alt+←)">
           <ArrowLeft className="w-4 h-4" />
         </button>
@@ -104,7 +105,11 @@ export const NativePathBar: React.FC<NativePathBarProps> = ({
         <button type="button" className={btn} onClick={onRefresh} title="Obnovit (F5)">
           <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} />
         </button>
-      </div>
+        {onOpenTerminal && (
+          <button type="button" className={btn} onClick={onOpenTerminal} title="Otevřít terminál v této složce">
+            <Terminal className="w-4 h-4 text-emerald-400" />
+          </button>
+        )}
     </div>
   );
 };

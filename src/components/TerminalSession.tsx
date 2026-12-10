@@ -116,6 +116,8 @@ export interface TerminalSessionHandle {
   getSelection: () => string;
   clearSelection: () => void;
   fit: () => void;
+  /** Folder from the last shell prompt, null when it cannot be read */
+  getCurrentDirectory: () => string | null;
 }
 
 export interface TerminalSessionProps {
@@ -238,6 +240,20 @@ export const TerminalSession = forwardRef<TerminalSessionHandle, TerminalSession
         getSelection: () => xtermRef.current?.getSelection() || '',
         clearSelection: () => xtermRef.current?.clearSelection(),
         fit: () => performFit(),
+        // The shell does not report `cd`, so read the folder from the newest "PS X:\...>" (or cmd "X:\...>") prompt
+        getCurrentDirectory: () => {
+          const buf = xtermRef.current?.buffer.active;
+          if (!buf) return null;
+          for (let y = buf.length - 1; y >= 0; y--) {
+            const line = buf.getLine(y);
+            if (!line || line.isWrapped) continue;
+            let text = line.translateToString(true);
+            for (let n = y + 1; buf.getLine(n)?.isWrapped; n++) text += buf.getLine(n)!.translateToString(true);
+            const match = text.match(/^(?:PS )?([A-Za-z]:\\[^<>|"*?]*)>/);
+            if (match) return match[1];
+          }
+          return null;
+        },
       }),
       [handlePasteText, performFit, sessionId, syncScrollState]
     );

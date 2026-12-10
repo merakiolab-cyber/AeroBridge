@@ -14,6 +14,7 @@ import {
   X,
   Layers,
   ArrowRightLeft,
+  LayoutGrid,
 } from 'lucide-react';
 import { openTerminalNative, ptyKill } from '../utils/tauriBridge';
 import { TerminalSession, TerminalSessionHandle } from './TerminalSession';
@@ -27,13 +28,24 @@ export interface TerminalTabItem {
   createdAt: number;
 }
 
+export interface TerminalPathRequest {
+  path: string;
+  timestamp: number;
+  /** Switch to a running tab already in this folder instead of opening another one */
+  reuse?: boolean;
+}
+
+const samePath = (a: string, b: string) =>
+  a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
+
 export interface CommanderTerminalProps {
   paneKey: 'left' | 'right';
   currentPath: string;
   oppositePath?: string;
   oppositeSelectedPaths?: string[];
   isVisible?: boolean;
-  requestedNewTabPath?: { path: string; timestamp: number } | null;
+  requestedNewTabPath?: TerminalPathRequest | null;
+  onOpenInBrowser?: (path: string) => void;
   onCloseTerminal?: () => void;
   onActiveProcessCountChange?: (count: number) => void;
   onNotify?: (title: string, message?: string, type?: 'info' | 'success' | 'warning' | 'error') => void;
@@ -69,6 +81,7 @@ export const CommanderTerminal: React.FC<CommanderTerminalProps> = ({
   oppositePath,
   isVisible = true,
   requestedNewTabPath,
+  onOpenInBrowser,
   onCloseTerminal,
   onActiveProcessCountChange,
   onNotify,
@@ -81,11 +94,12 @@ export const CommanderTerminal: React.FC<CommanderTerminalProps> = ({
   const [tabs, setTabs] = useState<TerminalTabItem[]>(() => {
     if (storedRef.current) return storedRef.current.tabs;
     const initialId = `pty-${paneKey}-${Date.now()}`;
+    const initialPath = requestedNewTabPath?.path || currentPath;
     return [
       {
         id: initialId,
-        title: getBaseName(currentPath),
-        cwd: currentPath,
+        title: getBaseName(initialPath),
+        cwd: initialPath,
         shell: 'powershell',
         isProcessActive: true,
         createdAt: Date.now(),
@@ -117,6 +131,17 @@ export const CommanderTerminal: React.FC<CommanderTerminalProps> = ({
   useEffect(() => {
     if (requestedNewTabPath && requestedNewTabPath.timestamp !== lastRequestedTimestamp.current) {
       lastRequestedTimestamp.current = requestedNewTabPath.timestamp;
+      if (requestedNewTabPath.reuse) {
+        const existing = tabs.find(
+          (t) =>
+            t.isProcessActive &&
+            samePath(sessionHandlesRef.current[t.id]?.getCurrentDirectory() || t.cwd, requestedNewTabPath.path)
+        );
+        if (existing) {
+          setActiveTabId(existing.id);
+          return;
+        }
+      }
       const newId = `pty-${paneKey}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const newTab: TerminalTabItem = {
         id: newId,
@@ -130,7 +155,7 @@ export const CommanderTerminal: React.FC<CommanderTerminalProps> = ({
       setActiveTabId(newId);
       onNotify?.('Nový terminál', `Otevřena nová záložka: ${newTab.title}`, 'info');
     }
-  }, [requestedNewTabPath, paneKey, onNotify]);
+  }, [requestedNewTabPath, paneKey, onNotify, tabs]);
 
   // Get active tab object
   const activeTab = useMemo(() => {
@@ -266,6 +291,12 @@ export const CommanderTerminal: React.FC<CommanderTerminalProps> = ({
     void openTerminalNative(p);
     onNotify?.('Externí terminál', 'Otevřeno samostatné okno konzole', 'info');
   }, [activeTab?.cwd, currentPath, onNotify]);
+
+  // Show the folder the active terminal is in inside the media browser
+  const handleOpenInBrowser = useCallback(() => {
+    const dir = sessionHandlesRef.current[activeTabId]?.getCurrentDirectory() || activeTab?.cwd || currentPath;
+    onOpenInBrowser?.(dir);
+  }, [activeTabId, activeTab?.cwd, currentPath, onOpenInBrowser]);
 
   // Update tab process state
   const handleTabProcessStateChange = useCallback((id: string, isProcActive: boolean) => {
@@ -424,6 +455,18 @@ export const CommanderTerminal: React.FC<CommanderTerminalProps> = ({
               {activeTab?.cwd || currentPath}
             </span>
           </div>
+
+          {onOpenInBrowser && (
+            <button
+              type="button"
+              onClick={handleOpenInBrowser}
+              title="Zobrazit aktuální složku terminálu v Prohlížeči"
+              className="flex items-center gap-1.5 px-2 py-0.5 rounded border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 text-[11px] font-sans font-medium transition-colors cursor-pointer whitespace-nowrap"
+            >
+              <LayoutGrid className="w-3 h-3" />
+              <span>Do Prohlížeče</span>
+            </button>
+          )}
 
           {/* Color differentiation legend (User Input vs AI Response) */}
           <div
